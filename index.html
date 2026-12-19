@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Тайный аукцион: ёлка Zcash</title>
+<meta name="claude:search" content="Мультиплеерная новогодняя игра-аукцион: ведущий открывает комнату на ноутбуке, игроки делают ставки на ёлочные игрушки со своих телефонов. Открытые раунды показывают ставки всем и шпиону, как оплата картой; тайные раунды скрывают ставки, как shielded-переводы Zcash. Тёмный ночной стиль с жёлтым акцентом и общей ёлкой.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;600;800&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+:root{color-scheme:dark;--bg:#0f1220;--panel:#1a1f35;--cell:#252b47;--ink:#f3f0e8;--dim:#9aa0bd;--z:#f4b728;--red:#ff4d5e;--ok:#4fd1a5}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:radial-gradient(ellipse at top,#232a4d,var(--bg) 60%) fixed;color:var(--ink);font:16px/1.5 Rubik,system-ui,sans-serif;min-height:100vh;overflow-x:clip}
+main{max-width:1100px;margin:0 auto;padding:16px}
+h1{font-size:clamp(28px,6vw,44px);line-height:1.05;margin:8px 0 6px}
+h2{font-size:22px;line-height:1.15;margin:0 0 8px}
+p{margin:6px 0}.dim{color:var(--dim)}
+.scr{display:none}.scr.on{display:block}
+button{font:600 17px Rubik,sans-serif;min-height:48px;padding:10px 22px;border:0;border-radius:12px;background:var(--z);color:#1b1400;cursor:pointer}
+button:disabled{opacity:.45;cursor:default}
+button.ghost{background:transparent;color:var(--ink);border:2px solid #3a4166}
+button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2px}
+input{font:600 20px Rubik,sans-serif;padding:10px 14px;border-radius:12px;border:2px solid #3a4166;background:var(--cell);color:var(--ink);width:100%}
+.row{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}
+.row>*{flex:1 1 300px}
+.card{background:var(--panel);border-radius:18px;padding:18px;margin-bottom:16px}
+.code{font:800 clamp(48px,10vw,88px)/1 Rubik,sans-serif;letter-spacing:10px;color:var(--z)}
+.lot{font-size:96px;line-height:1.1;text-align:center}
+.badge{display:inline-block;padding:4px 12px;border-radius:99px;font-weight:600;font-size:14px}
+.b-open{background:#4a1520;color:#ffb3bc}.b-zec{background:#3d3210;color:var(--z)}
+.timer{font:800 40px Rubik,sans-serif}
+ul.plain{list-style:none;padding:0;margin:0}
+ul.plain li{padding:6px 0;border-bottom:1px solid #2b3150}
+.feed li{animation:pop .35s}
+@keyframes pop{from{transform:translateY(-6px);opacity:0}}
+.board{background:#2a0f16;border:2px solid #5c1f2a;border-radius:18px;padding:16px}
+.board h3{margin:0 0 8px;color:var(--red);font-size:18px}
+.board li{color:#f1c9cf}
+.board li.safe{color:var(--ok)}
+.tree{position:relative;width:100%;max-width:300px;aspect-ratio:3/4;margin:0 auto}
+.tree svg{width:100%;height:100%;display:block}
+.trees{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px}
+.trees .tree .orn{font-size:20px}
+.tname{text-align:center;font-weight:600;margin-top:4px}
+.lead{outline:3px solid var(--z);border-radius:14px}
+.orn{position:absolute;font-size:30px;transform:translate(-50%,-50%);animation:drop .6s}
+@keyframes drop{from{transform:translate(-50%,-160%);opacity:0}}
+.big{font-size:22px;font-weight:600}
+.err{color:var(--red)}
+.bal{font:800 30px Rubik,sans-serif;color:var(--z)}
+</style>
+</head>
+<body>
+<main>
+
+<!-- Выбор роли -->
+<section id="s-start" class="scr on">
+  <h1>🎄 Тайный аукцион</h1>
+  <p class="big">Участники торгуются за ёлочные игрушки со своих телефонов.</p>
+  <p class="dim">В открытом раунде ставки видят все (и шпион), как при оплате картой. В тайном раунде ставки скрыты, как в shielded-переводах Zcash.</p>
+  <div class="row" style="margin-top:20px">
+    <div class="card"><h2>💻 Ведущий</h2><p class="dim">Открой на ноутбуке или проекторе. Тут будет ёлка и код комнаты.</p><button id="btnHost">Создать комнату</button></div>
+    <div class="card"><h2>📱 Игрок</h2><p class="dim">Открой на телефоне и введи код с экрана ведущего.</p><button id="btnPlayer" class="ghost">Войти в комнату</button></div>
+  </div>
+</section>
+
+<!-- ВЕДУЩИЙ -->
+<section id="s-host" class="scr">
+  <div class="row">
+    <div>
+      <div class="card" id="hLobby">
+        <p class="dim">Код комнаты</p>
+        <div class="code" id="hCode">····</div>
+        <p class="dim" id="hLink"></p>
+        <p id="hNet" class="dim">Подключаюсь к сети…</p>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px">
+          <button id="btnStart" disabled>Начать аукцион</button>
+          <button id="btnBot" class="ghost">+ Бот (для теста)</button>
+        </div>
+      </div>
+      <div class="card" id="hRound" hidden>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+          <span id="hMode" class="badge"></span>
+          <span class="dim" id="hRoundNo"></span>
+          <span class="timer" id="hTimer">0</span>
+        </div>
+        <div class="lot" id="hLot"></div>
+        <p class="big" style="text-align:center" id="hLotName"></p>
+        <p style="text-align:center" id="hStatus"></p>
+        <ul class="plain feed" id="hFeed"></ul>
+        <div style="text-align:center;margin-top:12px"><button id="btnNext" hidden>Следующая игрушка</button></div>
+      </div>
+      <div class="card"><h2>Игроки</h2><ul class="plain" id="hPlayers"><li class="dim">Пока никого. Пусть заходят по коду.</li></ul></div>
+    </div>
+    <div>
+      <div class="card"><h2>Ёлки игроков</h2><p class="dim">Кто наряднее, тот победил. У каждой игрушки свои очки красоты.</p><div class="trees" id="trees"><p class="dim">Тут появятся ёлки игроков.</p></div></div>
+      <div class="board"><h3>👁 Досье шпиона</h3><ul class="plain" id="spy"><li class="dim">Шпион ждёт первых ставок…</li></ul></div>
+    </div>
+  </div>
+</section>
+
+<!-- ИГРОК: вход -->
+<section id="s-join" class="scr">
+  <h1>📱 Вход</h1>
+  <div class="card">
+    <p>Код комнаты</p><input id="jCode" maxlength="4" autocomplete="off" style="text-transform:uppercase;letter-spacing:6px">
+    <p style="margin-top:12px">Твоё имя</p><input id="jName" maxlength="16" autocomplete="off">
+    <p class="err" id="jErr"></p>
+    <button id="btnJoin" style="margin-top:8px">Войти</button>
+  </div>
+</section>
+
+<!-- ИГРОК: игра -->
+<section id="s-play" class="scr">
+  <div class="card" style="display:flex;justify-content:space-between;align-items:center">
+    <div><div class="dim" id="pName"></div><div class="bal" id="pBal">100 ⓩ</div></div>
+    <div style="text-align:right"><div class="dim">красота ёлки</div><div class="bal" id="pWon">0 ✨</div></div>
+  </div>
+  <div class="card" id="pBox">
+    <p class="big" id="pMsg">Ждём, пока ведущий начнёт…</p>
+  </div>
+  <div class="card" id="pBid" hidden>
+    <span id="pMode" class="badge"></span> <span class="timer" id="pTimer" style="float:right"></span>
+    <div class="lot" id="pLot"></div>
+    <p id="pHint" class="dim"></p>
+    <input id="pAmount" type="number" inputmode="numeric" min="1">
+    <p class="err" id="pErr"></p>
+    <button id="btnBid" style="width:100%;margin-top:8px">Поставить</button>
+  </div>
+  <div class="card"><h2>Моя ёлка</h2><div id="pTree"></div></div>
+</section>
+
+</main>
+<script>
+// ===== общие данные =====
+// pts = очки красоты для ёлки
+const LOTS=[
+ {e:'🔴',n:'Красный шар',pts:3},{e:'🔔',n:'Колокольчик',pts:4},{e:'❄️',n:'Снежинка',pts:3},
+ {e:'⭐',n:'Звезда на макушку',pts:10},{e:'🍭',n:'Леденец',pts:2},{e:'🦌',n:'Олень',pts:6},
+ {e:'🕯️',n:'Свеча',pts:4},{e:'🎁',n:'Подарок',pts:5}
+];
+const score=won=>won.reduce((s,l)=>s+l.pts,0);
+// ёлка игрока: звезда на макушке, остальные игрушки по веткам
+function treeHTML(won){
+  let i=0;
+  const orns=won.map(l=>{const s=l.e==='⭐'?[50,6]:SPOTS[(i++)%SPOTS.length];
+    return `<div class="orn" style="left:${s[0]}%;top:${s[1]}%">${l.e}</div>`}).join('');
+  return `<div class="tree"><svg viewBox="0 0 300 400" aria-hidden="true"><polygon points="150,20 60,150 100,150 40,250 90,250 25,350 275,350 210,250 260,250 200,150 240,150" fill="#1f6b45"/><rect x="130" y="350" width="40" height="40" fill="#6b4423"/></svg>${orns}</div>`;
+}
+const START_BAL=100, ROUND_SEC=25, PREFIX='zec-elka-';
+// места для игрушек на ёлке (в процентах)
+const SPOTS=[[50,22],[38,36],[62,38],[30,55],[55,52],[70,60],[42,70],[22,80],[60,78],[78,82],[50,86],[35,62]];
+const $=id=>document.getElementById(id);
+const show=id=>{document.querySelectorAll('.scr').forEach(s=>s.classList.toggle('on',s.id===id))};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fakeCard=()=>'•••• '+(1000+Math.floor(Math.random()*9000));
+
+// ===== сеть: комната Claude (в артефакте) или PeerJS (на обычном сайте) =====
+let ROOM=null;
+const netReady=(async()=>{
+  if(!window.claude||!window.claude.use)return null;
+  try{ROOM=await Promise.race([window.claude.use('room'),new Promise(r=>setTimeout(()=>r(null),6000))])}catch(e){ROOM=null}
+  return ROOM;
+})();
+const myPeer=()=>{const me=ROOM&&ROOM.peers().find(p=>p.sameTab);return me?me.peer:null};
+
+// ===== ВЕДУЩИЙ =====
+const H={players:[],round:-1,lot:null,mode:null,bids:[],endsAt:0,timer:null,open:false};
+function hostStart(){
+  show('s-host');
+  const code=Array.from({length:4},()=>'ABCDEFGHJKMNPQRSTUVWXYZ'[Math.floor(Math.random()*23)]).join('');
+  $('hCode').textContent=code;
+  $('hLink').textContent='Или ссылка: '+location.href.split('?')[0]+'?room='+code;
+  netReady.then(room=>{
+    if(room){
+      const conns={};
+      room.on('up',msg=>{
+        const d=msg.data;if(!d||d.c!==code)return;
+        const conn=conns[msg.peer]||(conns[msg.peer]={peer:msg.peer,send:m=>room.emit('down',{c:code,to:msg.peer,m}).catch(()=>{})});
+        hostOnMsg(conn,d.m);
+      });
+      room.onPeers(ch=>ch.left.forEach(l=>{const p=H.players.find(p=>p.conn&&p.conn.peer===l.peer);if(p){p.online=false;renderPlayers()}}));
+      $('hNet').textContent='Комната открыта. Игроки открывают эту же страницу и вводят код.';
+      $('hLink').textContent='';
+      return;
+    }
+    hostPeer(code);
+  });
+}
+function hostPeer(code){
+  if(typeof Peer==='undefined'){$('hNet').textContent='Нет сети для телефонов. Можно играть с ботами.';return}
+  const peer=new Peer(PREFIX+code);
+  peer.on('open',()=>{$('hNet').textContent='Комната открыта. Игроки могут заходить.'});
+  peer.on('error',e=>{$('hNet').textContent='Ошибка сети: '+e.type+'. Обнови страницу.'});
+  peer.on('connection',conn=>{
+    conn.on('data',m=>hostOnMsg(conn,m));
+    conn.on('close',()=>{const p=H.players.find(p=>p.conn===conn);if(p){p.online=false;renderPlayers()}});
+  });
+}
+function hostOnMsg(conn,m){
+  if(!m||typeof m!=='object')return;
+  if(m.t==='join'){
+    const name=String(m.name||'').trim().slice(0,16)||'Игрок';
+    let p=H.players.find(p=>p.name===name);
+    if(p){p.conn=conn;p.online=true}            // переподключился
+    else{p={name,bal:START_BAL,won:[],conn,online:true,card:fakeCard()};H.players.push(p)}
+    renderPlayers();sendState(p);
+  }
+  if(m.t==='bid'){const p=H.players.find(p=>p.conn===conn);if(p)placeBid(p,m.amount)}
+}
+function addBot(){
+  const names=['Бот Аян','Бот Дана','Бот Ержан','Бот Мира'];
+  const name=names.find(n=>!H.players.some(p=>p.name===n));if(!name)return;
+  H.players.push({name,bal:START_BAL,won:[],bot:true,online:true,card:fakeCard()});renderPlayers();
+}
+function renderPlayers(){
+  $('btnStart').disabled=H.players.length<2||H.round>=0;
+  $('hPlayers').innerHTML=H.players.length?H.players.map(p=>
+    `<li>${p.online?'🟢':'⚪'} <b>${esc(p.name)}</b> · ${p.bal} ⓩ · ${score(p.won)} ✨</li>`).join('')
+    :'<li class="dim">Пока никого. Пусть заходят по коду.</li>';
+  const top=Math.max(0,...H.players.map(p=>score(p.won)));
+  if(H.players.length)$('trees').innerHTML=H.players.map(p=>
+    `<div class="${top>0&&score(p.won)===top?'lead':''}">${treeHTML(p.won)}<div class="tname">${esc(p.name)}: ${score(p.won)} ✨</div></div>`).join('');
+}
+function startRound(){
+  H.round++;
+  if(H.round>=LOTS.length)return finish();
+  H.lot=LOTS[H.round];H.mode=H.round%2===0?'open':'zec';H.bids=[];H.open=true;
+  H.endsAt=Date.now()+ROUND_SEC*1000;
+  $('hLobby').hidden=true;$('hRound').hidden=false;$('btnNext').hidden=true;
+  $('hMode').className='badge '+(H.mode==='open'?'b-open':'b-zec');
+  $('hMode').textContent=H.mode==='open'?'💳 Открытый раунд: как карта':'🛡 Тайный раунд: Zcash shielded';
+  $('hRoundNo').textContent=`Игрушка ${H.round+1} из ${LOTS.length}`;
+  $('hLot').textContent=H.lot.e;$('hLotName').textContent=`${H.lot.n} · ${H.lot.pts} ✨`;
+  $('hStatus').textContent=H.mode==='open'?'Ставки видят все. Каждая новая ставка должна быть выше.':'Каждый делает одну скрытую ставку. Видно только, что ставка пришла.';
+  $('hFeed').innerHTML='';
+  H.players.forEach(sendState);
+  H.players.filter(p=>p.bot).forEach(botPlay);
+  clearInterval(H.timer);H.timer=setInterval(tick,250);tick();
+}
+function tick(){
+  const left=Math.max(0,Math.ceil((H.endsAt-Date.now())/1000));
+  $('hTimer').textContent=left;
+  if(left<=0&&H.open)closeRound();
+}
+function topBid(){return H.bids.reduce((a,b)=>b.amount>a.amount?b:a,{amount:0})}
+function placeBid(p,amount){
+  if(!H.open)return;
+  amount=Math.floor(Number(amount));
+  const err=t=>{if(p.conn)p.conn.send({t:'err',text:t})};
+  if(!(amount>=1))return err('Ставка должна быть больше нуля');
+  if(amount>p.bal)return err('Не хватает монет');
+  if(H.mode==='open'){
+    if(amount<=topBid().amount)return err('Нужно больше, чем '+topBid().amount);
+    H.bids.push({p,amount,at:Date.now()});
+    feed(`💳 <b>${esc(p.name)}</b> ставит <b>${amount} ⓩ</b> с карты ${p.card}`);
+    spy(`${esc(p.name)} (карта ${p.card}) предложил ${amount} ⓩ за «${H.lot.n}»`);
+    H.endsAt=Math.max(H.endsAt,Date.now()+6000); // продление, как на настоящем аукционе
+    H.players.forEach(sendState);
+    H.players.filter(q=>q.bot&&q!==p).forEach(botPlay);
+  }else{
+    if(H.bids.some(b=>b.p===p))return err('Ты уже сделал тайную ставку');
+    H.bids.push({p,amount,at:Date.now()});
+    feed(`🔒 Пришла скрытая ставка (${H.bids.length} из ${H.players.length})`);
+    sendState(p);
+    if(H.bids.length===H.players.length)closeRound();
+  }
+}
+function botPlay(b){
+  setTimeout(()=>{
+    if(!H.open)return;
+    if(H.mode==='open'){
+      const t=topBid();if(t.p===b)return;
+      const want=t.amount+1+Math.floor(Math.random()*8);
+      if(want<=b.bal&&want<=45&&Math.random()<.75)placeBid(b,want);
+    }else placeBid(b,Math.max(1,Math.min(b.bal,5+Math.floor(Math.random()*35))));
+  },1200+Math.random()*3500);
+}
+function closeRound(){
+  H.open=false;clearInterval(H.timer);$('hTimer').textContent='0';
+  const w=H.bids.length?H.bids.reduce((a,b)=>b.amount>a.amount||(b.amount===a.amount&&b.at<a.at)?b:a):null;
+  if(w){
+    w.p.bal-=w.amount;w.p.won.push(H.lot);
+    if(H.mode==='open'){
+      $('hStatus').innerHTML=`🏆 <b>${esc(w.p.name)}</b> забирает «${H.lot.n}» за ${w.amount} ⓩ. Шпион всё записал.`;
+      spy(`➡ ${esc(w.p.name)} купил «${H.lot.n}» за ${w.amount} ⓩ, осталось ${w.p.bal} ⓩ`);
+    }else{
+      $('hStatus').innerHTML=`🏆 <b>${esc(w.p.name)}</b> забирает «${H.lot.n}». Цену и другие ставки никто не узнал.`;
+      spy(`🛡 Тайный раунд: шпион не знает ни ставок, ни цены`,true);
+    }
+  }else $('hStatus').textContent='Никто не поставил, игрушка остаётся в коробке.';
+  renderPlayers();
+  H.players.forEach(p=>sendState(p,w));
+  $('btnNext').hidden=false;$('btnNext').textContent=H.round+1>=LOTS.length?'Итоги':'Следующая игрушка';
+}
+function finish(){
+  H.round=LOTS.length;$('hRound').hidden=false;$('btnNext').hidden=true;
+  const best=[...H.players].sort((a,b)=>score(b.won)-score(a.won)||b.bal-a.bal)[0];
+  $('hMode').className='badge b-zec';$('hMode').textContent='Итоги';$('hRoundNo').textContent='';$('hTimer').textContent='';
+  $('hLot').textContent='🎄';$('hLotName').textContent=best?`Самая нарядная ёлка у ${best.name}: ${score(best.won)} очков красоты`:'';
+  $('hStatus').innerHTML='Посмотри на досье шпиона: про открытые раунды он знает всё, про тайные ничего. Вот зачем нужен Zcash.';
+  $('hFeed').innerHTML='';
+  H.players.forEach(p=>sendState(p));
+}
+function feed(html){const li=document.createElement('li');li.innerHTML=html;$('hFeed').prepend(li)}
+function spy(html,safe){
+  const ul=$('spy');if(ul.querySelector('.dim'))ul.innerHTML='';
+  const li=document.createElement('li');li.innerHTML=html;if(safe)li.className='safe';ul.prepend(li);
+}
+// Каждому игроку отправляем только то, что ему можно знать
+function sendState(p,winner){
+  if(!p.conn||!p.online)return;
+  const s={t:'state',name:p.name,bal:p.bal,won:p.won.map(l=>({e:l.e,pts:l.pts})),phase:'lobby'};
+  if(H.round>=LOTS.length){s.phase='end';const b=[...H.players].sort((a,c)=>score(c.won)-score(a.won)||c.bal-a.bal)[0];s.text=b===p?`🏆 Твоя ёлка самая нарядная! ${score(p.won)} очков красоты`:`Аукцион окончен. У тебя ${score(p.won)} очков красоты, победила ёлка ${b.name}`}
+  else if(H.round>=0){
+    s.lot={e:H.lot.e,n:H.lot.n,pts:H.lot.pts};s.mode=H.mode;s.endsAt=H.endsAt;
+    if(H.open){
+      s.phase='bid';
+      if(H.mode==='open'){const t=topBid();s.top=t.amount;s.topName=t.p?t.p.name:null}
+      else s.done=H.bids.some(b=>b.p===p);
+    }else{
+      s.phase='result';
+      s.text=!winner?'Никто не поставил.':winner.p===p?`🏆 Ты выиграл(а) «${H.lot.n}»!`:
+        H.mode==='open'?`«${H.lot.n}» ушла к ${winner.p.name} за ${winner.amount} ⓩ`:`«${H.lot.n}» ушла к ${winner.p.name}. Цена скрыта 🛡`;
+    }
+  }
+  try{p.conn.send(s)}catch(e){}
+}
+$('btnBot').onclick=addBot;
+$('btnStart').onclick=()=>{renderPlayers();startRound();$('btnStart').disabled=true};
+$('btnNext').onclick=startRound;
+
+// ===== ИГРОК =====
+const P={conn:null,state:null,timer:null};
+function playerJoin(){
+  const code=$('jCode').value.trim().toUpperCase(),name=$('jName').value.trim();
+  if(code.length!==4)return $('jErr').textContent='Код из 4 букв';
+  if(!name)return $('jErr').textContent='Напиши имя';
+  try{localStorage.setItem('elkaName',name)}catch(e){}
+  $('jErr').textContent='Подключаюсь…';$('btnJoin').disabled=true;
+  netReady.then(room=>room?joinRoom(room,code,name):joinPeer(code,name));
+}
+function joinRoom(room,code,name){
+  P.conn={send:m=>room.emit('up',{c:code,m}).catch(()=>{})};
+  let got=false,tries=0,me=null;
+  // свой адрес узнаём по эху собственного сообщения
+  room.on('up',msg=>{if(msg.sameTab)me=msg.peer});
+  room.on('down',msg=>{
+    const d=msg.data;if(!d||d.c!==code)return;
+    if(!me)me=myPeer();
+    if(d.to!==me)return;
+    if(!got){got=true;show('s-play');$('pName').textContent=name}
+    playerOnMsg(d.m);
+  });
+  const ask=()=>{if(got)return;if(++tries>10){$('jErr').textContent='Комната не найдена. Проверь код и что у ведущего открыта комната.';$('btnJoin').disabled=false;return}
+    if(room.connected())P.conn.send({t:'join',name});setTimeout(ask,2000)};
+  ask();
+}
+function joinPeer(code,name){
+  if(typeof Peer==='undefined'){$('jErr').textContent='Нет интернета';$('btnJoin').disabled=false;return}
+  const peer=new Peer();
+  peer.on('error',e=>{$('jErr').textContent=e.type==='peer-unavailable'?'Комната не найдена. Проверь код.':'Ошибка сети: '+e.type;$('btnJoin').disabled=false});
+  peer.on('open',()=>{
+    const conn=peer.connect(PREFIX+code,{reliable:true});P.conn=conn;
+    conn.on('open',()=>{conn.send({t:'join',name});show('s-play');$('pName').textContent=name});
+    conn.on('data',playerOnMsg);
+    conn.on('close',()=>{$('pMsg').textContent='Связь с ведущим потеряна. Обнови страницу и зайди с тем же именем.';$('pBox').hidden=false;$('pBid').hidden=true});
+  });
+}
+function playerOnMsg(m){
+  if(m.t==='err'){$('pErr').textContent=m.text;return}
+  if(m.t!=='state')return;
+  P.state=m;$('pErr').textContent='';
+  $('pBal').textContent=m.bal+' ⓩ';const won=Array.isArray(m.won)?m.won.filter(l=>l&&typeof l.pts==='number'):[];$('pWon').textContent=score(won)+' ✨';$('pTree').innerHTML=treeHTML(won.map(l=>({e:esc(l.e),pts:l.pts})));
+  const bidding=m.phase==='bid';
+  $('pBid').hidden=!bidding;$('pBox').hidden=bidding;
+  if(!bidding){$('pMsg').textContent=m.text||'Ждём, пока ведущий начнёт…';clearInterval(P.timer);return}
+  $('pLot').textContent=m.lot.e;$('pLot').title=m.lot.n;
+  $('pMode').className='badge '+(m.mode==='open'?'b-open':'b-zec');
+  $('pMode').textContent=m.mode==='open'?'💳 Открытый: видят все':'🛡 Тайный: видишь только ты';
+  if(m.mode==='open'){
+    $('pHint').textContent=m.top?`Сейчас лидирует ${m.topName}: ${m.top} ⓩ. Шпион видит твою карту.`:'Ставок пока нет. Шпион увидит твою карту.';
+    $('pAmount').min=m.top+1;$('btnBid').disabled=false;$('btnBid').textContent='Перебить';
+  }else{
+    $('pHint').textContent=m.done?'Ставка отправлена скрыто. Ждём остальных.':'Одна скрытая ставка. Никто не узнает сумму, если ты не выиграешь.';
+    $('btnBid').disabled=!!m.done;$('btnBid').textContent=m.done?'Ставка сделана 🔒':'Поставить скрыто';
+  }
+  clearInterval(P.timer);
+  P.timer=setInterval(()=>{$('pTimer').textContent=Math.max(0,Math.ceil((m.endsAt-Date.now())/1000))},250);
+}
+$('btnJoin').onclick=playerJoin;
+$('btnBid').onclick=()=>{if(P.conn)P.conn.send({t:'bid',amount:$('pAmount').value});$('pAmount').value=''};
+
+// ===== старт =====
+function savedName(){try{return localStorage.getItem('elkaName')||''}catch(e){return ''}}
+$('btnHost').onclick=hostStart;
+$('btnPlayer').onclick=()=>{show('s-join');$('jName').value=savedName()};
+let room=null;try{room=new URLSearchParams(location.search).get('room')}catch(e){}
+if(room){show('s-join');$('jCode').value=room.toUpperCase().slice(0,4);$('jName').value=savedName()}
+</script>
+</body>
+</html>
